@@ -1,0 +1,87 @@
+#!/bin/sh
+set -eu
+
+use_color() {
+    [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR-}" ]
+}
+
+usage() {
+    if use_color; then
+        printf '\033[1mUsage:\033[0m nosleep [on|off]\n'
+    else
+        printf 'Usage: nosleep [on|off]\n'
+    fi
+
+    cat <<'EOF'
+
+  nosleep         Show status and help
+  nosleep on      Keep the Mac awake, even with the lid closed
+  nosleep off     Restore normal sleep behavior
+  nosleep --help  Show help
+EOF
+}
+
+print_status() {
+    if [ "$1" = 1 ]; then
+        status=on
+        color=32
+    else
+        status=off
+        color=33
+    fi
+
+    if use_color; then
+        printf 'Status: \033[1;%sm%s\033[0m\n' "$color" "$status"
+    else
+        printf 'Status: %s\n' "$status"
+    fi
+}
+
+fail() {
+    printf 'nosleep: %s\n' "$*" >&2
+    exit 1
+}
+
+sleep_disabled() {
+    settings=$(/usr/bin/pmset -g) || return 1
+    printf '%s\n' "$settings" | /usr/bin/awk '
+        $1 == "SleepDisabled" && $2 ~ /^[01]$/ { print $2; found = 1; exit }
+        END { if (!found) exit 1 }
+    '
+}
+
+[ "$#" -le 1 ] || { usage >&2; exit 2; }
+
+action=${1-}
+case "$action" in
+    -h|--help) usage; exit 0 ;;
+    ''|on|off) ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+[ "$(/usr/bin/uname -s)" = Darwin ] || fail 'macOS is required.'
+
+case "$action" in
+    '')
+        if ! current=$(sleep_disabled); then
+            usage >&2
+            fail 'Could not read SleepDisabled from pmset.'
+        fi
+        print_status "$current"
+        printf '\n'
+        usage
+        exit 0
+        ;;
+    on) target=1 ;;
+    off) target=0 ;;
+esac
+
+/usr/bin/sudo /usr/bin/pmset -a disablesleep "$target"
+current=$(sleep_disabled) || fail 'Could not verify SleepDisabled after running pmset.'
+[ "$current" = "$target" ] || fail 'pmset did not apply the requested setting.'
+
+if [ "$target" = 1 ]; then
+    printf 'nosleep on\n'
+else
+    printf 'nosleep off\n'
+fi
