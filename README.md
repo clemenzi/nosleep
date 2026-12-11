@@ -7,10 +7,10 @@
 On macOS, run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/clemenzi/nosleep/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/clemenzi/nosleep/main/bin/nosleep-install | sh
 ```
 
-If you already have a checkout, run `./install.sh` from the repository directory. The installer uses `sudo` to place `nosleep` in `/usr/local/bin`.
+If you already have a checkout, run `./bin/nosleep-install` from the repository directory. The installer uses `sudo` to place `nosleep` in `/usr/local/bin`.
 
 ## Usage
 

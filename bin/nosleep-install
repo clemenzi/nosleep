@@ -2,7 +2,7 @@
 set -eu
 
 fail() {
-    printf 'install.sh: %s\n' "$*" >&2
+    printf 'nosleep-install: %s\n' "$*" >&2
     exit 1
 }
 
@@ -13,15 +13,15 @@ destination=/usr/local/bin
 
 cli=''
 case "$0" in
-    install.sh|*/install.sh) cli="$(/usr/bin/dirname "$0")/nosleep" ;;
+    nosleep-install|*/nosleep-install) cli="$(/usr/bin/dirname "$0")/nosleep" ;;
 esac
 
 if [ ! -f "$cli" ]; then
     cli=$(/usr/bin/mktemp)
     trap 'rm -f "$cli"' EXIT
     /usr/bin/curl -fsSL \
-        https://raw.githubusercontent.com/clemenzi/nosleep/main/nosleep \
-        -o "$cli" || fail 'Could not download nosleep. If you have a checkout, run ./install.sh from it.'
+        https://raw.githubusercontent.com/clemenzi/nosleep/main/bin/nosleep \
+        -o "$cli" || fail 'Could not download nosleep. If you have a checkout, run ./bin/nosleep-install from it.'
 fi
 /bin/sh -n "$cli"
 
