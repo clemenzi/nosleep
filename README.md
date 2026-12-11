@@ -7,21 +7,31 @@
 On macOS, run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/clemenzi/nosleep/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/clemenzi/nosleep/main/bin/nosleep-install | sh
 ```
 
-If you already have a checkout, run `./install.sh` from the repository directory. The installer uses `sudo` to place `nosleep` in `/usr/local/bin`.
+If you already have a checkout, run `./bin/nosleep-install` from the repository directory. The installer uses `sudo` to place `nosleep` in `/usr/local/bin`.
 
 ## Usage
 
 | Command | What it does |
 | --- | --- |
-| `nosleep` | Shows the current status and help. |
-| `nosleep on` | Disables system sleep, including when you close the lid. |
-| `nosleep off` | Restores normal sleep behavior. |
-| `nosleep --help` | Shows help. |
+| `nosleep`, `nosleep status` | Shows the current status. |
+| `nosleep status --plain` | Prints only `on` or `off` for scripts. |
+| `nosleep on` (aliases `enable`, `true`, `1`) | Disables system sleep, including when you close the lid. |
+| `nosleep off` (aliases `disable`, `false`, `0`) | Restores normal sleep behavior. |
+| `nosleep --help`, `nosleep help` | Shows commands and options. |
 
-Changing the setting requires administrator privileges. The tool calls `sudo` for you. The setting stays in effect until you change it, so run `nosleep off` when you want normal sleep behavior again.
+`on` and `off` confirm the resulting sleep behavior and say when the setting already matches. They call `sudo` only when a change is needed and verify the result before reporting success. The setting stays in effect until you change it, so run `nosleep off` to restore normal sleep behavior.
+
+For scripts, add `--no-prompt` to `on` or `off` to fail immediately if `sudo` would need to prompt:
+
+```sh
+nosleep on --no-prompt
+nosleep status --plain
+```
+
+Exit codes are `0` for success, `1` for a runtime error, and `2` for invalid command-line arguments. Errors go to stderr.
 
 ## License
 
