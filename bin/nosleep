@@ -1,7 +1,104 @@
 #!/bin/sh
 set -eu
 
-usage() {
+fail() {
+    printf 'nosleep: %s\n' "$1" >&2
+    exit 1
+}
+
+usage_error() {
+    printf 'nosleep: %s\nRun nosleep --help for usage.\n' "$1" >&2
+    exit 2
+}
+
+require_macos() {
+    [ "$(/usr/bin/uname -s)" = Darwin ] || fail 'macOS is required.'
+}
+
+validate_options() {
+    allowed_option=$1
+    command_name=$2
+    shift 2
+
+    if [ "$#" -gt 0 ]; then
+        case "$1" in
+            -h|--help|"$allowed_option") ;;
+            *) usage_error "Unexpected argument '$1' for '$command_name'." ;;
+        esac
+        [ "$#" -le 1 ] || usage_error "Unexpected argument '$2' for '$command_name'."
+    fi
+}
+
+read_status() {
+    settings=$(LC_ALL=C /usr/bin/pmset -g) || return 1
+
+    # pmset only prints SleepDisabled when the system-wide setting exists.
+    printf '%s\n' "$settings" | /usr/bin/awk '
+        /^System-wide power settings:[[:space:]]*$/ { system_settings = 1 }
+        $1 == "SleepDisabled" {
+            count++
+            disabled = $2
+        }
+        END {
+            if (count > 1 || (count && disabled !~ /^[01]$/)) exit 1
+            if (!count && !system_settings) exit 1
+            print (disabled == 1 ? "on" : "off")
+        }
+    '
+}
+
+print_status() {
+    if [ "$2" = --plain ]; then
+        printf '%s\n' "$1"
+    elif [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR-}" ]; then
+        case "$1" in
+            on) color=32 ;;
+            off) color=33 ;;
+        esac
+        printf 'Status: \033[1;%sm%s\033[0m\n' "$color" "$1"
+    else
+        printf 'Status: %s\n' "$1"
+    fi
+}
+
+set_status() {
+    requested=$1
+    value=$2
+    description=$3
+
+    if current=$(read_status 2>/dev/null) && [ "$current" = "$requested" ]; then
+        printf 'nosleep is already %s. %s\n' "$requested" "$description"
+        return
+    fi
+
+    sudo_option=
+    [ "$4" != --no-prompt ] || sudo_option=-n
+    /usr/bin/sudo ${sudo_option:+"$sudo_option"} /usr/bin/pmset -a disablesleep "$value" ||
+        fail "Could not turn nosleep $requested."
+    current=$(read_status) ||
+        fail 'Could not verify the new setting. Run nosleep status to check it.'
+    [ "$current" = "$requested" ] ||
+        fail "Requested nosleep $requested, but pmset reports $current."
+    printf 'nosleep is %s. %s\n' "$requested" "$description"
+}
+
+change_sleep_setting() {
+    requested_status=$1
+    sleep_value=$2
+    status_description=$3
+    shift 3
+
+    validate_options --no-prompt "$@"
+    case "${2-}" in
+        -h|--help) command_help; return ;;
+    esac
+
+    require_macos
+    set_status "$requested_status" "$sleep_value" "$status_description" "${2-}"
+}
+
+command_help() {
+    [ "$#" -le 1 ] || usage_error "Unexpected argument '$2' after '$1'."
     /bin/cat <<'EOF'
 Keep your Mac awake, even with the lid closed.
 
@@ -30,110 +127,31 @@ Changes apply system-wide and last until you change them again.
 EOF
 }
 
-print_status() {
-    if [ "$2" = --plain ]; then
-        printf '%s\n' "$1"
-    elif [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR-}" ]; then
-        case "$1" in
-            on) color=32 ;;
-            off) color=33 ;;
-        esac
-        printf 'Status: \033[1;%sm%s\033[0m\n' "$color" "$1"
-    else
-        printf 'Status: %s\n' "$1"
-    fi
-}
-
-fail() {
-    printf 'nosleep: %s\n' "$1" >&2
-    exit 1
-}
-
-usage_error() {
-    printf 'nosleep: %s\nRun nosleep --help for usage.\n' "$1" >&2
-    exit 2
-}
-
-read_status() {
-    settings=$(LC_ALL=C /usr/bin/pmset -g) || return 1
-
-    # pmset only prints SleepDisabled when the system-wide setting exists.
-    printf '%s\n' "$settings" | /usr/bin/awk '
-        /^System-wide power settings:[[:space:]]*$/ { system_settings = 1 }
-        $1 == "SleepDisabled" {
-            count++
-            disabled = $2
-        }
-        END {
-            if (count > 1 || (count && disabled !~ /^[01]$/)) exit 1
-            if (!count && !system_settings) exit 1
-            print (disabled == 1 ? "on" : "off")
-        }
-    '
-}
-
-set_status() {
-    requested=$1
-    case "$requested" in
-        on)
-            value=1
-            description='System sleep is disabled, even with the lid closed.'
-            ;;
-        off)
-            value=0
-            description='Normal sleep behavior is enabled.'
-            ;;
+command_status() {
+    validate_options --plain "$@"
+    case "${2-}" in
+        -h|--help) command_help; return ;;
     esac
 
-    if current=$(read_status 2>/dev/null) && [ "$current" = "$requested" ]; then
-        printf 'nosleep is already %s. %s\n' "$requested" "$description"
-        return
-    fi
-
-    sudo_option=
-    [ "$2" != --no-prompt ] || sudo_option=-n
-    /usr/bin/sudo ${sudo_option:+"$sudo_option"} /usr/bin/pmset -a disablesleep "$value" ||
-        fail "Could not turn nosleep $requested."
-    current=$(read_status) ||
-        fail 'Could not verify the new setting. Run nosleep status to check it.'
-    [ "$current" = "$requested" ] ||
-        fail "Requested nosleep $requested, but pmset reports $current."
-    printf 'nosleep is %s. %s\n' "$requested" "$description"
+    require_macos
+    current=$(read_status) || fail 'Could not read SleepDisabled from pmset.'
+    print_status "$current" "${2-}"
 }
 
-command_name=${1-status}
-option=${2-}
-case "$command_name" in
-    help|-h|--help)
-        [ "$#" -eq 1 ] || usage_error "Unexpected argument '$option' after '$command_name'."
-        usage
-        exit 0
-        ;;
-    status) action=status ;;
-    on|enable|true|1) action=on ;;
-    off|disable|false|0) action=off ;;
-    -*) usage_error "Unknown option '$command_name'." ;;
-    *) usage_error "Unknown command '$command_name'." ;;
-esac
+command_on() {
+    change_sleep_setting on 1 'System sleep is disabled, even with the lid closed.' "$@"
+}
 
-if [ "$#" -ge 2 ]; then
-    case "$action:$option" in
-        *:-h|*:--help|status:--plain|on:--no-prompt|off:--no-prompt) ;;
-        *) usage_error "Unexpected argument '$option' for '$command_name'." ;;
-    esac
-    [ "$#" -le 2 ] || usage_error "Unexpected argument '$3' for '$command_name'."
-fi
+command_off() {
+    change_sleep_setting off 0 'Normal sleep behavior is enabled.' "$@"
+}
 
-case "$option" in
-    -h|--help) usage; exit 0 ;;
-esac
-
-[ "$(/usr/bin/uname -s)" = Darwin ] || fail 'macOS is required.'
-
-case "$action" in
-    status)
-        current=$(read_status) || fail 'Could not read SleepDisabled from pmset.'
-        print_status "$current" "$option"
-        ;;
-    on|off) set_status "$action" "$option" ;;
+[ "$#" -gt 0 ] || set -- status
+case "$1" in
+    help|-h|--help) command_help "$@" ;;
+    status) command_status "$@" ;;
+    on|enable|true|1) command_on "$@" ;;
+    off|disable|false|0) command_off "$@" ;;
+    -*) usage_error "Unknown option '$1'." ;;
+    *) usage_error "Unknown command '$1'." ;;
 esac
